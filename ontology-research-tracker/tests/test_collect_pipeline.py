@@ -57,6 +57,37 @@ class TestCollect(unittest.TestCase):
             self.assertEqual(wm["arxiv"], "2026-12-28")
             self.assertEqual(wm["hackernews"], "2026-12-01")
 
+    def test_same_week_rerun_next_day_keeps_window_start(self):
+        seen = {}
+        def fake_arxiv(cfg, since, until, http=None, sleep=None):
+            seen["since"] = since; return [item("arxiv:2612.1")]
+        with mock.patch.dict(collect.FETCHERS, {"arxiv": fake_arxiv}, clear=True):
+            collect.collect(self.cfg(), "2026-11-28", "2026-12-29", watermarks={"arxiv": "2026-12-28"},
+                            http=lambda *a, **k: b"", sleep=lambda s: None)
+        self.assertEqual(seen["since"], "2026-11-28")
+
+    def test_failed_first_run_source_catches_up_next_week(self):
+        with tempfile.TemporaryDirectory() as d:
+            state = os.path.join(d, "sources.json"); out = os.path.join(d, "raw.json")
+            with mock.patch.dict(collect.FETCHERS, {"arxiv": mock.Mock(side_effect=RuntimeError("down"))}, clear=True), \
+                 mock.patch("sys.stdout", new_callable=io.StringIO):
+                code = collect.main(["--days", "8", "--until", "2026-12-28", "--out", out,
+                                     "--sources", "arxiv", "--state", state])
+            self.assertEqual(code, 1)
+            with open(state) as f:
+                self.assertEqual(json.load(f)["arxiv"], "2026-12-20")  # failed window start kept as watermark
+            got = {}
+            def fake_arxiv(cfg, since, until, http=None, sleep=None):
+                got["since"] = since; return []
+            with mock.patch.dict(collect.FETCHERS, {"arxiv": fake_arxiv}, clear=True), \
+                 mock.patch("sys.stdout", new_callable=io.StringIO):
+                code = collect.main(["--days", "7", "--until", "2027-01-04", "--out", out,
+                                    "--sources", "arxiv", "--state", state])
+            self.assertEqual(code, 0)
+            self.assertEqual(got["since"], "2026-12-20")
+            with open(state) as f:
+                self.assertEqual(json.load(f)["arxiv"], "2027-01-04")
+
     def test_main_all_sources_fail_exit_1_and_still_writes(self):
         with tempfile.TemporaryDirectory() as d:
             out = os.path.join(d, "raw.json")

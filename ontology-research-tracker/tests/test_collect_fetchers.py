@@ -74,6 +74,20 @@ class TestFetchers(unittest.TestCase):
         self.assertEqual(len(urls), 2)
         self.assertTrue(all(u.startswith("https://export.arxiv.org/api/query?") for u, _ in urls))
 
+    def test_fetch_arxiv_rejects_html_error_page(self):
+        cfg = dict(collect.DEFAULT_CONFIG["arxiv"]); cfg["queries"] = cfg["queries"][:1]
+        with self.assertRaises(ValueError):
+            collect.fetch_arxiv(cfg, self.SINCE, self.UNTIL,
+                                http=fake_http(b"<html><body>rate limited</body></html>"), sleep=lambda s: None)
+
+    def test_fetch_arxiv_rejects_api_error_entry(self):
+        cfg = dict(collect.DEFAULT_CONFIG["arxiv"]); cfg["queries"] = cfg["queries"][:1]
+        err = b'''<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">
+<entry><id>http://arxiv.org/api/errors#incorrect_id_format_for_1234</id><title>Error</title>
+<summary>incorrect id format</summary></entry></feed>'''
+        with self.assertRaises(ValueError):
+            collect.fetch_arxiv(cfg, self.SINCE, self.UNTIL, http=fake_http(err), sleep=lambda s: None)
+
     def test_fetch_openalex_handles_missing_fields(self):
         cfg = dict(collect.DEFAULT_CONFIG["openalex"]); cfg["queries"] = ["q"]; cfg["mailto"] = "x@y.z"
         items = collect.fetch_openalex(cfg, self.SINCE, self.UNTIL, http=fake_http(OPENALEX_JSON), sleep=lambda s: None)

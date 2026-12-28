@@ -73,12 +73,18 @@ def in_window(date_str, since, until):
 
 
 def effective_since(global_since, watermark, until, max_lookback_days=30):
-    """Per-source window start: the earlier of global_since and the source's
-    last-successful watermark, never further back than the lookback floor."""
+    """Per-source window start.
+
+    An explicit global_since (e.g. the stored week window_start on a same-week
+    rerun) is always honored as-is. A watermark (last successful end date, or
+    the start of a previously failed window) may pull the start earlier than
+    global_since, but never further back than the lookback floor.
+    """
     floor = (datetime.date.fromisoformat(until)
              - datetime.timedelta(days=max_lookback_days)).isoformat()
-    base = min(global_since, watermark) if watermark else global_since
-    return max(base, floor)
+    if not watermark:
+        return global_since
+    return min(global_since, max(watermark, floor))
 
 
 def http_get(url, timeout=20, retries=1, headers=None):
@@ -131,6 +137,8 @@ def _clean_text(raw, limit=1200):
 
 
 ATOM_NS = {"a": "http://www.w3.org/2005/Atom"}
+AFEED_TAG = "{http://www.w3.org/2005/Atom}feed"
+ARXIV_ID_RE = re.compile(r"^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})$")
 
 
 def fetch_arxiv(cfg, since, until, http=http_get, sleep=time.sleep):
@@ -148,13 +156,18 @@ def fetch_arxiv(cfg, since, until, http=http_get, sleep=time.sleep):
         })
         body = http("https://export.arxiv.org/api/query?" + qs)
         root = ET.fromstring(body)
+        if root.tag != AFEED_TAG:
+            raise ValueError("arXiv: response is not an Atom feed (rate-limit or error page?)")
         for entry in root.findall("a:entry", ATOM_NS):
             raw_id = (entry.findtext("a:id", default="", namespaces=ATOM_NS) or "").strip()
-            short = raw_id.rsplit("/abs/", 1)[-1]
-            nover = re.sub(r"v\d+$", "", short)
-            if not nover:
-                continue
             title = _clean_text(entry.findtext("a:title", default="", namespaces=ATOM_NS), 2000)
+            if "/api/errors" in raw_id or title.strip().lower() == "error":
+                detail = _clean_text(entry.findtext("a:summary", default="", namespaces=ATOM_NS), 300)
+                raise ValueError(f"arXiv API error: {detail or title}")
+            short = raw_id.rsplit("/abs/", 1)[-1] if "/abs/" in raw_id else ""
+            nover = re.sub(r"v\d+$", "", short)
+            if not nover or not ARXIV_ID_RE.match(nover):
+                continue
             summary = _clean_text(entry.findtext("a:summary", default="", namespaces=ATOM_NS))
             published = (entry.findtext("a:published", default="", namespaces=ATOM_NS) or "")[:10]
             if not in_window(published, since, until):
@@ -414,6 +427,10 @@ def main(argv=None):
         for src, st in per_source.items():
             if st["error"] is None:
                 wm[src] = until
+            elif src not in wm:
+                # Failed source with no prior watermark: remember the start of
+                # the failed window so the next run catches up from there.
+                wm[src] = st["effective_since"]
         if wm:
             save_watermarks(args.state, wm)
 

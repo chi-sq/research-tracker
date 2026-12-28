@@ -38,5 +38,18 @@ class TestReferences(unittest.TestCase):
                   "实验与结果", "局限与开放问题", "对我方团队的含义"]:
             self.assertIn(h, txt)
 
+    def test_config_example_is_valid_json_and_documents_vendor_overrides(self):
+        import json, re
+        txt = (ROOT / "references" / "sources.md").read_text(encoding="utf-8")
+        m = re.search(r"```json\n(.*?)\n```", txt, re.S)
+        self.assertIsNotNone(m)
+        cfg = json.loads(m.group(1))
+        self.assertIn("vendors_add", cfg)
+        self.assertIn("vendors_remove", cfg)
+        self.assertIn("vendors_remove", txt)
+        sk = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("vendors_add", sk)
+        self.assertIn("vendors_remove", sk)
+
 if __name__ == "__main__":
     unittest.main()

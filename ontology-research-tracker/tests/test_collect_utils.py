@@ -30,6 +30,11 @@ class TestEffectiveSince(unittest.TestCase):
     def test_floor_30_days(self):
         self.assertEqual(collect.effective_since("2026-12-25", "2026-01-01", "2026-12-28"), "2026-11-28")
 
+    def test_explicit_window_start_not_clamped_by_floor(self):
+        # same-week rerun on the next day: explicit --since (stored window_start) must be honored
+        self.assertEqual(collect.effective_since("2026-11-28", "2026-12-28", "2026-12-29"), "2026-11-28")
+        self.assertEqual(collect.effective_since("2026-11-28", None, "2026-12-29"), "2026-11-28")
+
 
 class TestLoadConfig(unittest.TestCase):
     def test_missing_file_returns_defaults(self):

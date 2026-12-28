@@ -97,10 +97,11 @@ abs:ontology AND (abs:enterprise OR abs:"business process" OR abs:"data governan
 
 ## 三、可选配置 `tracker.config.json`
 
-放在工作目录（cwd）下，缺省即用 `DEFAULT_CONFIG`。只写要覆盖的键，按源浅合并。示例（放宽 HN 阈值、加一条 arXiv 查询、关掉 OpenAlex、自定义厂商阈值）：
+放在工作目录（cwd）下，缺省即用 `DEFAULT_CONFIG`。只写要覆盖的键，按源浅合并。厂商清单同样可在此覆盖（SKILL.md 第 6 步先读本文件第二节，再应用这里的覆盖）：`vendors_remove` 为要跳过的厂商名列表；`vendors_add` 为追加条目（`{"name","focus","query","url"}`，查询带 `{month} {year}` 占位符）；`vendors` 非空时整体替换默认厂商清单。示例（放宽阈值、加一条 arXiv 查询、关掉 OpenAlex、移除 Meta 并追加一家厂商）：
 
 ```json
 {
+  "mailto": "you@example.com",
   "arxiv": {
     "max_results": 80,
     "queries": [
@@ -110,10 +111,14 @@ abs:ontology AND (abs:enterprise OR abs:"business process" OR abs:"data governan
   },
   "openalex": { "enabled": false },
   "hackernews": { "min_points": 10 },
-  "github": { "min_stars": 5 }
+  "github": { "min_stars": 5 },
+  "vendors_remove": ["Meta"],
+  "vendors_add": [
+    {"name": "Snowflake", "focus": "语义视图 / 业务本体", "query": "Snowflake semantic view business ontology {month} {year}", "url": "https://www.snowflake.com/en/blog/"}
+  ]
 }
 ```
 
 公开邮箱（可选，用于 OpenAlex 礼貌池）：覆盖顶层键 `"mailto": "you@example.com"`。
 
-厂商增删改：厂商清单不在 collect.py 中，直接修改本文件第二节表格（每家 1 条查询模板），保持查询带 `{month} {year}` 占位符。
+厂商增删改优先用上述 `tracker.config.json` 覆盖（不改动 skill 安装目录）；也可直接修改本文件第二节表格，保持查询带 `{month} {year}` 占位符。

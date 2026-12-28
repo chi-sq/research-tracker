@@ -88,7 +88,7 @@ python3 ~/.claude/skills/ontology-research-tracker/scripts/ledger.py check --wee
 
 ### Step 6 厂商与标准动态（技术视角）
 
-1. 读 `~/.claude/skills/ontology-research-tracker/references/sources.md` 第二节厂商与标准清单（含 WebSearch 查询模板与重点 WebFetch URL）。
+1. 读 `~/.claude/skills/ontology-research-tracker/references/sources.md` 第二节厂商与标准清单（含 WebSearch 查询模板与重点 WebFetch URL）。若 cwd 存在 `tracker.config.json` 且含厂商覆盖字段：`vendors_remove` 中的厂商跳过；`vendors_add` 中的 `{name, focus, query, url}` 追加待查；`vendors` 非空时整体替换默认清单。
 2. 对清单中每一家发 **1 条** WebSearch（把 `{month}`、`{year}` 替换为当前月份与年份，如 `December 2026`）；同时查看 raw 里已有的 `openai_rss`、`hackernews` 条目是否相关。
 3. 命中重点结果后 WebFetch 原文（尤其 `palantir.com/docs/foundry/release-notes/<year>`、AIPCon、各厂商官方文档/博客）；403 时按 troubleshooting 改用搜索摘要并注明。
 4. 只保留与本体 / 知识表示 / 知识图谱 / 知识管理 / 企业知识建模相关的动态；**从技术视角写**：数据模型/架构/新能力细节 + 为什么和我们的研究或选型有关 + 链接。每家 0–2 条；无动态写「本期无相关动态」。

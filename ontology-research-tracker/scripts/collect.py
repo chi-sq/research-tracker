@@ -6,10 +6,17 @@ resolved against the current working directory.
 """
 import copy
 import datetime
+import email.utils
+import hashlib
+import html
 import json
+import os
+import re
 import sys
 import time
+import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 USER_AGENT = "ontology-research-tracker/1.0 (research aggregator)"
@@ -89,6 +96,226 @@ def http_get(url, timeout=20, retries=1, headers=None):
             if i < attempts - 1:
                 time.sleep(1)
     raise last_exc
+
+
+def make_item(id, source, kind, title, url, published, authors=None, venue="", summary="", meta=None):
+    """Build a standardized item dict (fixed 10 fields)."""
+    return {
+        "id": id,
+        "source": source,
+        "kind": kind,
+        "title": title,
+        "url": url,
+        "published": published,
+        "authors": list(authors or []),
+        "venue": venue,
+        "summary": summary,
+        "meta": dict(meta or {}),
+    }
+
+
+def _dedupe_by_id(items):
+    seen = set()
+    out = []
+    for it in items:
+        if it["id"] in seen:
+            continue
+        seen.add(it["id"])
+        out.append(it)
+    return out
+
+
+def _clean_text(raw, limit=1200):
+    return " ".join((raw or "").split())[:limit]
+
+
+ATOM_NS = {"a": "http://www.w3.org/2005/Atom"}
+
+
+def fetch_arxiv(cfg, since, until, http=http_get, sleep=time.sleep):
+    items = []
+    queries = cfg.get("queries") or []
+    for idx, q in enumerate(queries):
+        if idx > 0:
+            sleep(cfg.get("sleep", 3.0))
+        qs = urllib.parse.urlencode({
+            "search_query": q,
+            "start": 0,
+            "max_results": cfg.get("max_results", 60),
+            "sortBy": "submittedDate",
+            "sortOrder": "descending",
+        })
+        body = http("https://export.arxiv.org/api/query?" + qs)
+        root = ET.fromstring(body)
+        for entry in root.findall("a:entry", ATOM_NS):
+            raw_id = (entry.findtext("a:id", default="", namespaces=ATOM_NS) or "").strip()
+            short = raw_id.rsplit("/abs/", 1)[-1]
+            nover = re.sub(r"v\d+$", "", short)
+            if not nover:
+                continue
+            title = _clean_text(entry.findtext("a:title", default="", namespaces=ATOM_NS), 2000)
+            summary = _clean_text(entry.findtext("a:summary", default="", namespaces=ATOM_NS))
+            published = (entry.findtext("a:published", default="", namespaces=ATOM_NS) or "")[:10]
+            if not in_window(published, since, until):
+                continue
+            authors = [a.findtext("a:name", default="", namespaces=ATOM_NS)
+                       for a in entry.findall("a:author", ATOM_NS)][:5]
+            cats = [c.get("term") for c in entry.findall("a:category", ATOM_NS)]
+            items.append(make_item(
+                id="arxiv:" + nover, source="arxiv", kind="paper", title=title,
+                url="https://arxiv.org/abs/" + nover, published=published,
+                authors=authors, venue="arXiv", summary=summary,
+                meta={"categories": cats},
+            ))
+    return _dedupe_by_id(items)
+
+
+def reconstruct_abstract(inv):
+    """Rebuild plain text from OpenAlex abstract_inverted_index."""
+    if not inv:
+        return ""
+    pairs = []
+    for word, positions in inv.items():
+        for pos in positions or []:
+            pairs.append((pos, word))
+    pairs.sort(key=lambda p: p[0])
+    return " ".join(w for _, w in pairs)
+
+
+def fetch_openalex(cfg, since, until, http=http_get, sleep=time.sleep):
+    items = []
+    queries = cfg.get("queries") or []
+    for q in queries:
+        qs = urllib.parse.urlencode({
+            "search": q,
+            "filter": f"from_publication_date:{since},to_publication_date:{until}",
+            "sort": "publication_date:desc",
+            "per-page": cfg.get("per_page", 50),
+            "mailto": cfg.get("mailto", DEFAULT_CONFIG["mailto"]),
+            "select": "id,doi,title,publication_date,authorships,primary_location,type,cited_by_count,abstract_inverted_index",
+        })
+        data = json.loads(http("https://api.openalex.org/works?" + qs))
+        for w in data.get("results") or []:
+            wid = (w.get("id") or "").rsplit("/", 1)[-1]
+            if not wid:
+                continue
+            published = (w.get("publication_date") or "")[:10]
+            if not in_window(published, since, until):
+                continue
+            loc = w.get("primary_location") or {}
+            url = w.get("doi") or loc.get("landing_page_url") or w.get("id")
+            venue = ((loc.get("source") or {}).get("display_name")) or "OpenAlex"
+            authors = [a["author"]["display_name"]
+                       for a in (w.get("authorships") or [])[:5]
+                       if (a.get("author") or {}).get("display_name")]
+            items.append(make_item(
+                id="openalex:" + wid, source="openalex", kind="paper",
+                title=_clean_text(w.get("title") or "", 2000), url=url, published=published,
+                authors=authors, venue=venue,
+                summary=_clean_text(reconstruct_abstract(w.get("abstract_inverted_index"))),
+                meta={"cited_by_count": w.get("cited_by_count", 0), "type": w.get("type")},
+            ))
+    return _dedupe_by_id(items)
+
+
+def fetch_openai_rss(cfg, since, until, http=http_get, sleep=time.sleep):
+    items = []
+    root = ET.fromstring(http(cfg.get("url", DEFAULT_CONFIG["openai_rss"]["url"])))
+    for item in root.iter("item"):
+        link = (item.findtext("link") or "").strip()
+        pub_raw = (item.findtext("pubDate") or "").strip()
+        try:
+            published = email.utils.parsedate_to_datetime(pub_raw).strftime("%Y-%m-%d")
+        except Exception:
+            continue
+        if not in_window(published, since, until):
+            continue
+        desc = html.unescape(re.sub(r"<[^>]+>", " ", item.findtext("description") or ""))
+        title = _clean_text(item.findtext("title") or "", 500)
+        items.append(make_item(
+            id="openai:" + hashlib.sha1(link.encode("utf-8")).hexdigest()[:12],
+            source="openai_rss", kind="news", title=title, url=link, published=published,
+            authors=[], venue="OpenAI News", summary=_clean_text(desc),
+        ))
+    return _dedupe_by_id(items)
+
+
+def fetch_hackernews(cfg, since, until, http=http_get, sleep=time.sleep):
+    items = []
+    since_ts = int(datetime.datetime.strptime(since, "%Y-%m-%d")
+                   .replace(tzinfo=datetime.timezone.utc).timestamp())
+    for q in cfg.get("queries") or []:
+        qs = urllib.parse.urlencode({
+            "query": q, "tags": "story",
+            "numericFilters": f"created_at_i>{since_ts}", "hitsPerPage": 30,
+        })
+        data = json.loads(http("https://hn.algolia.com/api/v1/search_by_date?" + qs))
+        for h in data.get("hits") or []:
+            if (h.get("points") or 0) < cfg.get("min_points", 20):
+                continue
+            if not in_window(h.get("created_at") or "", since, until):
+                continue
+            story = html.unescape(re.sub(r"<[^>]+>", " ", h.get("story_text") or ""))
+            summary = _clean_text(" ".join([h.get("title") or "", story.strip()]))
+            items.append(make_item(
+                id="hn:" + str(h.get("objectID")), source="hackernews", kind="forum",
+                title=_clean_text(h.get("title") or "", 500),
+                url=h.get("url") or f"https://news.ycombinator.com/item?id={h.get('objectID')}",
+                published=(h.get("created_at") or "")[:10], authors=[], venue="Hacker News",
+                summary=summary,
+                meta={"points": h.get("points"), "num_comments": h.get("num_comments"), "query": q},
+            ))
+    return _dedupe_by_id(items)
+
+
+def fetch_github(cfg, since, until, http=http_get, sleep=time.sleep):
+    items = []
+    headers = {"Accept": "application/vnd.github+json"}
+    token = os.environ.get("GITHUB_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    for idx, q_tpl in enumerate(cfg.get("queries") or []):
+        if idx > 0:
+            sleep(cfg.get("sleep", 2.0))
+        q = q_tpl.format(since=since, min_stars=cfg.get("min_stars", 10))
+        qs = urllib.parse.urlencode({"q": q, "sort": "stars", "order": "desc", "per_page": 20})
+        data = json.loads(http("https://api.github.com/search/repositories?" + qs, headers=headers))
+        for it in data.get("items") or []:
+            full = it.get("full_name") or ""
+            if not full:
+                continue
+            published = (it.get("pushed_at") or it.get("updated_at") or it.get("created_at") or "")[:10]
+            if not in_window(published, since, until):
+                continue
+            topics = it.get("topics") or []
+            summary = _clean_text(" ".join(filter(None, [
+                it.get("description") or "",
+                ("Topics: " + ", ".join(topics)) if topics else "",
+            ])))
+            items.append(make_item(
+                id="github:" + full, source="github", kind="repo",
+                title=full, url=it.get("html_url") or ("https://github.com/" + full),
+                published=published,
+                authors=[(it.get("owner") or {}).get("login", "")], venue="GitHub",
+                summary=summary,
+                meta={
+                    "stars": it.get("stargazers_count", 0), "forks": it.get("forks_count", 0),
+                    "language": it.get("language"),
+                    "created_at": (it.get("created_at") or "")[:10],
+                    "pushed_at": (it.get("pushed_at") or "")[:10],
+                    "query": q,
+                },
+            ))
+    return _dedupe_by_id(items)
+
+
+FETCHERS = {
+    "arxiv": fetch_arxiv,
+    "openalex": fetch_openalex,
+    "openai_rss": fetch_openai_rss,
+    "hackernews": fetch_hackernews,
+    "github": fetch_github,
+}
 
 
 def main(argv=None):

@@ -66,7 +66,7 @@ python3 ~/.claude/skills/ontology-research-tracker/scripts/ledger.py check --wee
 
 ### Step 4 初筛（并行子智能体）
 
-1. 把 `data/digest/$WEEK.tsv` 按每批 ~40 行切成 3–4 批（写 `data/digest/$WEEK.batch-1.tsv` 等，含表头）。
+1. 把 `data/digest/$WEEK.tsv` 按每批 ~40 行切分（写 `data/digest/$WEEK.batch-1.tsv` 等，含表头）。批数 = ceil((行数-1)/40)：常规周（~50 条）2 批，首跑 30 天（~300 条）约 8 批；每轮并行派最多 4 个子智能体，超过 4 批时分轮次进行，务必覆盖全部行。
 2. 每条消息里**并行**派 3–4 个 general-purpose 子智能体（Agent 工具），prompt 需包含：
    - 批次文件路径 `data/digest/$WEEK.batch-<n>.tsv`（列：id、published、source、title、summary 截断 400 字）；
    - 读 `~/.claude/skills/ontology-research-tracker/references/taxonomy.md`，按里面的专题（T1–T6）与 0–5 评分规则为每行打分；
@@ -141,7 +141,7 @@ python3 ~/.claude/skills/ontology-research-tracker/scripts/ledger.py commit --we
 1. 模板的 9 个章节标题 + 附录 A、B 全部存在；第二章每篇深读都有五个固定字段（问题与动机 / 方法与架构 / 实验与结果 / 局限与开放问题 / 对我方团队的含义）。
 2. 报告中每个链接 `](http...)` 都真实来自 `data/raw/$WEEK.json` 或本次 WebSearch/WebFetch 的实际返回结果；不存在编造的标题、日期、摘要或实验数字。
 3. 附录 B 的计数与 `ledger.py commit` 输出一致；失败源、补采（effective_since 早于全局窗口）与降级说明如实列出。
-4. 技术分析篇幅（第一、二、三、七、八章）明显大于清单（第四章、附录 A）。
+4. 技术分析篇幅（第一、二、三、六、七、八章）明显大于清单（第四章、附录 A）。
 5. 篇幅 `wc -m reports/$WEEK.md` ≥ 6000 字符。
 6. `state/seen.jsonl` 无重复 id：`python3 -c "import json;r=[json.loads(l) for l in open('state/seen.jsonl') if l.strip()];assert len(r)==len({x['id'] for x in r})"`。
 

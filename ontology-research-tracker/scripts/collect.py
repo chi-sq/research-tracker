@@ -4,6 +4,7 @@
 Stdlib only (Python 3.9+). All relative paths (config, state, out) are
 resolved against the current working directory.
 """
+import argparse
 import copy
 import datetime
 import email.utils
@@ -318,8 +319,109 @@ FETCHERS = {
 }
 
 
+SOURCE_ORDER = ["arxiv", "openalex", "openai_rss", "hackernews", "github"]
+
+
+def load_watermarks(path):
+    """Per-source last-successful-date map; missing/bad file -> {}."""
+    p = Path(path)
+    if not p.is_file():
+        return {}
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("watermarks root must be an object")
+        return {str(k): str(v) for k, v in data.items()}
+    except Exception as exc:
+        sys.stderr.write(f"warning: ignoring malformed watermark file {path}: {exc}\n")
+        return {}
+
+
+def save_watermarks(path, watermarks):
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = str(p) + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(watermarks, f, ensure_ascii=False, indent=2, sort_keys=True)
+    os.replace(tmp, p)
+
+
+def collect(cfg, since, until, sources=None, watermarks=None, http=http_get, sleep=time.sleep):
+    """Run every enabled source, isolating failures; merge items deduped by id."""
+    per_source = {}
+    all_items = []
+    seen_ids = set()
+    for src in SOURCE_ORDER:
+        if src not in FETCHERS:
+            continue
+        src_cfg = cfg.get(src) or {}
+        if not src_cfg.get("enabled", True):
+            continue
+        if sources is not None and src not in sources:
+            continue
+        eff = effective_since(since, (watermarks or {}).get(src), until,
+                              cfg.get("max_lookback_days", 30))
+        run_cfg = dict(src_cfg)
+        run_cfg.setdefault("mailto", cfg.get("mailto", DEFAULT_CONFIG["mailto"]))
+        err = None
+        try:
+            items = FETCHERS[src](run_cfg, eff, until, http=http, sleep=sleep) or []
+        except Exception as exc:
+            items = []
+            err = f"{type(exc).__name__}: {exc}"
+        per_source[src] = {"fetched": len(items), "effective_since": eff, "error": err}
+        for it in items:
+            if it["id"] in seen_ids:
+                continue
+            seen_ids.add(it["id"])
+            all_items.append(it)
+    return {
+        "run_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+        "window": {"since": since, "until": until},
+        "stats": {"per_source": per_source},
+        "items": all_items,
+    }
+
+
 def main(argv=None):
-    return 0
+    ap = argparse.ArgumentParser(description="Collect ontology/KM research sources into one JSON file.")
+    ap.add_argument("--days", type=int, default=7, help="window length in days (default 7)")
+    ap.add_argument("--since", help="window start YYYY-MM-DD (overrides --days)")
+    ap.add_argument("--until", help="window end YYYY-MM-DD (default today)")
+    ap.add_argument("--out", required=True, help="output JSON path")
+    ap.add_argument("--sources", help="comma-separated subset of sources")
+    ap.add_argument("--config", default="tracker.config.json", help="optional override config")
+    ap.add_argument("--state", default="state/sources.json", help="watermark file")
+    ap.add_argument("--no-watermark", action="store_true", help="ignore/do not update watermarks")
+    args = ap.parse_args(argv)
+
+    until = args.until or datetime.date.today().isoformat()
+    since = args.since or (datetime.date.fromisoformat(until)
+                           - datetime.timedelta(days=args.days)).isoformat()
+    sources = [s.strip() for s in args.sources.split(",") if s.strip()] if args.sources else None
+
+    cfg = load_config(args.config)
+    wm = {} if args.no_watermark else load_watermarks(args.state)
+    out = collect(cfg, since, until, sources=sources, watermarks=wm or None)
+
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False, indent=2)
+
+    per_source = out["stats"]["per_source"]
+    if not args.no_watermark:
+        for src, st in per_source.items():
+            if st["error"] is None:
+                wm[src] = until
+        if wm:
+            save_watermarks(args.state, wm)
+
+    sys.stdout.write(json.dumps({
+        "out": str(out_path), "items": len(out["items"]),
+        "window": out["window"], "stats": out["stats"],
+    }, ensure_ascii=False) + "\n")
+    return 0 if any(st["error"] is None for st in per_source.values()) else 1
 
 
 if __name__ == "__main__":

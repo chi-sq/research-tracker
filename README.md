@@ -8,7 +8,7 @@
 2. 打开终端，进入项目目录并启动 Claude Code：
 
 ```bash
-cd "/Users/liyan/liyan-workspace/研究跟踪智能体"
+cd "/Users/liyan/liyan-workspace/research-tracker"
 claude
 ```
 
@@ -78,7 +78,7 @@ state/sources.json           ← 各信源采集水位（断点续采用）
 - 或系统 crontab（每周一 9:00）：
 
 ```
-0 9 * * 1 cd "/Users/liyan/liyan-workspace/研究跟踪智能体" && claude -p "/ontology-research-tracker" >> logs/tracker.log 2>&1
+0 9 * * 1 cd "/Users/liyan/liyan-workspace/research-tracker" && claude -p "/ontology-research-tracker" >> logs/tracker.log 2>&1
 ```
 
 （cron 方式要求当时 VPN 已连；日志目录 `logs/` 需先建好。）
@@ -97,7 +97,7 @@ state/sources.json           ← 各信源采集水位（断点续采用）
 ## 七、目录结构
 
 ```
-研究跟踪智能体/
+research-tracker/
 ├── README.md                     ← 本文件
 ├── reports/                      ← 周度技术报告
 ├── data/  state/                 ← 运行产物与台账（已在 .gitignore）

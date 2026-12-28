@@ -17,7 +17,7 @@
 | `tracker.config.json` 损坏 | 脚本会打印 warning 并回退默认配置；修正 JSON 即可（JSON 不能有注释和尾逗号） |
 | `state/sources.json` 损坏 | 脚本按空水位处理（等价于没有补采记录，回到全局窗口，而不是 30 天首跑窗口）；确认后用相同窗口参数重跑即可 |
 | `state/seen.jsonl` 某行损坏 | `ledger.py` 会跳过该行并打印 warning；检查该行是否为非法 JSON；不要手工删合法行 |
-| 找不到 `state/` 或 `data/` | 确认在 `研究跟踪智能体/` 目录下运行命令（所有相对路径相对 cwd） |
+| 找不到 `state/` 或 `data/` | 确认在 `research-tracker/` 目录下运行命令（所有相对路径相对 cwd） |
 
 ## 网页抓取 WebFetch / 搜索 WebSearch
 

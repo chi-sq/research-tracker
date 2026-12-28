@@ -51,7 +51,7 @@
 - 用户开启 VPN 后**可直接直连**：arXiv API（`https://export.arxiv.org/api/query`，必须 https 且跟随 301，单次 ~3s）、arXiv abs/HTML 页（WebFetch 可用）、OpenAlex API（`https://api.openalex.org/works`，200，含 `abstract_inverted_index`）、OpenAI News RSS（`https://openai.com/news/rss.xml`，200，历史条目 ~1500 条需按日期过滤）、HN Algolia（`https://hn.algolia.com/api/v1/search_by_date`，200）、GitHub Search API（`https://api.github.com/search/repositories`，200，未认证 10 次/分钟）、ACL Anthology、W3C、Jena（均 200）。
 - 不稳定/不可直连：Crossref 超时；Semantic Scholar 429 限流；Google News RSS 000；Palantir 官方博客 403；Reddit 000；Bing News 302。这些不纳入脚本，厂商动态走 WebSearch/WebFetch。
 - Claude Code 内置 WebSearch、WebFetch 在 VPN 下可用（已实测抓到 arXiv 列表与 Palantir 12 月动态，含 `palantir.com/docs/foundry/release-notes/2026`、AIPCon 等）。
-- 工作目录 `/Users/liyan/liyan-workspace/研究跟踪智能体` 是空目录、非 git 仓库；用户级 skills 目录 `~/.claude/skills/`（已有 `a-stock-data` 作为自包含 skill 的参照）。
+- 工作目录 `/Users/liyan/liyan-workspace/research-tracker` 是空目录、非 git 仓库；用户级 skills 目录 `~/.claude/skills/`（已有 `a-stock-data` 作为自包含 skill 的参照）。
 
 ## 4. 方案选择
 

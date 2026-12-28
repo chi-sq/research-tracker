@@ -4,11 +4,11 @@
 
 **Goal:** 构建一个安装在 `~/.claude/skills/ontology-research-tracker` 的 Claude Code skill——零依赖 Python 采集脚本 + 台账去重 + 中文技术报告工作流——并用真实数据跑出第一份《本体与知识管理研究跟踪报告》。
 
-**Architecture:** 源码放在工作区 `研究跟踪智能体/ontology-research-tracker/`（git 管理），`~/.claude/skills/ontology-research-tracker` 是指向它的符号链接。`scripts/collect.py` 用 stdlib `urllib` 抓 arXiv/OpenAlex/OpenAI RSS/HN/GitHub → `data/raw/<week>.json`；`scripts/ledger.py` 做跨周去重/台账/持续跟踪；`SKILL.md` 指挥 Claude 用子智能体初筛、WebFetch 深读重点论文、WebSearch/WebFetch 追踪厂商动态，按 `references/report-template.md` 写成技术报告。
+**Architecture:** 源码放在工作区 `research-tracker/ontology-research-tracker/`（git 管理），`~/.claude/skills/ontology-research-tracker` 是指向它的符号链接。`scripts/collect.py` 用 stdlib `urllib` 抓 arXiv/OpenAlex/OpenAI RSS/HN/GitHub → `data/raw/<week>.json`；`scripts/ledger.py` 做跨周去重/台账/持续跟踪；`SKILL.md` 指挥 Claude 用子智能体初筛、WebFetch 深读重点论文、WebSearch/WebFetch 追踪厂商动态，按 `references/report-template.md` 写成技术报告。
 
 **Tech Stack:** Python 3.9 标准库（`urllib`、`xml.etree`、`json`、`difflib`、`unittest`）、Markdown、Claude Code skill（SKILL.md + references + scripts）。
 
-**Spec:** `/Users/liyan/liyan-workspace/研究跟踪智能体/docs/superpowers/specs/2026-12-28-ontology-research-tracker-design.md`（执行前先读它；本计划与 spec 冲突时以 spec 为准，唯一例外见 Task 3 的 `effective_since` 细化说明）
+**Spec:** `/Users/liyan/liyan-workspace/research-tracker/docs/superpowers/specs/2026-12-28-ontology-research-tracker-design.md`（执行前先读它；本计划与 spec 冲突时以 spec 为准，唯一例外见 Task 3 的 `effective_since` 细化说明）
 
 ## Global Constraints
 
@@ -21,7 +21,7 @@
 - 条目 id 规则：`arxiv:<无版本号id>` / `openalex:W...` / `openai:<sha1(link)[:12]>` / `hn:<objectID>` / `github:<full_name>`。
 - 报告文件：`reports/YYYY-Www.md`；局部运行：`reports/partial/YYYY-MM-DD-<mode>.md`。
 - SKILL.md < 500 行；细节全部放 `references/`。
-- git 仓库根：`/Users/liyan/liyan-workspace/研究跟踪智能体`，Task 1 中仓库内已设置 `git config user.name`/`user.email`（全局未配置）。
+- git 仓库根：`/Users/liyan/liyan-workspace/research-tracker`，Task 1 中仓库内已设置 `git config user.name`/`user.email`（全局未配置）。
 - 报告红线：不编造标题/日期/摘要/实验数字；没有来源就不写。
 
 ## Review Focus
@@ -37,10 +37,10 @@
 ### Task 1: 仓库骨架 + collect.py 基础工具
 
 **Files:**
-- Create: `/Users/liyan/liyan-workspace/研究跟踪智能体/.gitignore`
+- Create: `/Users/liyan/liyan-workspace/research-tracker/.gitignore`
 - Create: `ontology-research-tracker/scripts/collect.py`
 - Create: `ontology-research-tracker/tests/test_collect_utils.py`
-- Symlink: `~/.claude/skills/ontology-research-tracker` → `/Users/liyan/liyan-workspace/研究跟踪智能体/ontology-research-tracker`
+- Symlink: `~/.claude/skills/ontology-research-tracker` → `/Users/liyan/liyan-workspace/research-tracker/ontology-research-tracker`
 
 **Interfaces:**
 - Produces: `DEFAULT_CONFIG: dict`、`load_config(path: str | None = "tracker.config.json") -> dict`、`in_window(date_str: str, since: str, until: str) -> bool`、`effective_since(global_since: str, watermark: str | None, until: str, max_lookback_days: int = 30) -> str`、`http_get(url: str, timeout: int = 20, retries: int = 1, headers: dict | None = None) -> bytes`
@@ -48,10 +48,10 @@
 - [ ] **Step 1: 初始化仓库与目录（不提交）**
 
 ```bash
-cd "/Users/liyan/liyan-workspace/研究跟踪智能体"
+cd "/Users/liyan/liyan-workspace/research-tracker"
 git init && git config user.name "liyan" && git config user.email "liyan@localhost"
 mkdir -p ontology-research-tracker/{scripts,references,tests}
-ln -s "/Users/liyan/liyan-workspace/研究跟踪智能体/ontology-research-tracker" ~/.claude/skills/ontology-research-tracker
+ln -s "/Users/liyan/liyan-workspace/research-tracker/ontology-research-tracker" ~/.claude/skills/ontology-research-tracker
 ```
 `.gitignore` 内容：
 ```
@@ -124,7 +124,7 @@ class TestHttpGet(unittest.TestCase):
 
 - [ ] **Step 3: 运行测试确认失败**
 
-Run: `cd "/Users/liyan/liyan-workspace/研究跟踪智能体/ontology-research-tracker" && python3 -m unittest discover -s tests -v`
+Run: `cd "/Users/liyan/liyan-workspace/research-tracker/ontology-research-tracker" && python3 -m unittest discover -s tests -v`
 Expected: FAIL / ERROR（`No module named collect`）
 
 - [ ] **Step 4: 实现 `scripts/collect.py` 基础部分**
@@ -164,7 +164,7 @@ Expected: 9 tests OK
 - [ ] **Step 6: Commit**
 
 ```bash
-cd "/Users/liyan/liyan-workspace/研究跟踪智能体"
+cd "/Users/liyan/liyan-workspace/research-tracker"
 git add .gitignore ontology-research-tracker
 git commit -m "feat: skill skeleton with collect.py config/date/http utilities"
 ```
@@ -328,7 +328,7 @@ Expected: 全部 OK（含 Task 1 的 9 个）
 - [ ] **Step 5: Commit**
 
 ```bash
-cd "/Users/liyan/liyan-workspace/研究跟踪智能体"
+cd "/Users/liyan/liyan-workspace/research-tracker"
 git add ontology-research-tracker
 git commit -m "feat: add five source fetchers to collect.py"
 ```
@@ -456,7 +456,7 @@ Expected: 全部 OK
 - [ ] **Step 5: Commit**
 
 ```bash
-cd "/Users/liyan/liyan-workspace/研究跟踪智能体"
+cd "/Users/liyan/liyan-workspace/research-tracker"
 git add ontology-research-tracker
 git commit -m "feat: collect() orchestration with per-source watermarks and CLI"
 ```
@@ -617,7 +617,7 @@ Expected: 全部 OK
 - [ ] **Step 5: Commit**
 
 ```bash
-cd "/Users/liyan/liyan-workspace/研究跟踪智能体"
+cd "/Users/liyan/liyan-workspace/research-tracker"
 git add ontology-research-tracker
 git commit -m "feat: ledger.py with cross-week dedupe, watch list and atomic persistence"
 ```
@@ -691,7 +691,7 @@ Expected: FAIL（文件不存在）
 - **sources.md**：信源总表（结构化源 + 各自采集方式/频率限制）、与 `collect.py` 一致的 arXiv/OpenAlex/HN/GitHub 默认查询（arXiv 查询整行照抄 `DEFAULT_CONFIG`）、厂商关注清单（按 spec 5.8 全部列出：Palantir、OpenAI、Anthropic、Google、Microsoft、Meta、AWS、Databricks/Snowflake；Neo4j、Graphwise、Stardog、TopQuadrant、Franz、GraphDB/Protégé/Apache Jena；国内：蚂蚁、阿里、华为、百度、腾讯、字节；标准与会议：W3C OWL/SHACL/RDF-star/SPARQL 1.2、OMG、ISWC、ESWC、K-CAP、FOIS、JIST、Ontology Summit、ACL/EMNLP/NeurIPS KG workshop）、**WebSearch 查询模板**（每家 1 条，带当前月份年份，例如 `Palantir Foundry Ontology release notes {month} {year}`、`OpenAI enterprise knowledge retrieval memory {month} {year}`、`蚂蚁 知识图谱 本体 {month} {year}`）、重点 WebFetch URL 清单（`https://www.palantir.com/docs/foundry/release-notes/{year}`、`https://www.palantir.com/docs/foundry/announcements`、OpenAI RSS、各厂商文档/博客根）、`tracker.config.json` 覆盖示例（增删厂商与阈值）。
 - **taxonomy.md**：六个专题标签 **T1 本体构建/学习/匹配/对齐**、**T2 知识表示与语义网**、**T3 知识图谱构建/推理/查询**、**T4 LLM×知识图谱**、**T5 企业知识建模与知识管理**、**T6 评测/数据集/工具与标准**（每项给英文关键词与判定示例）；相关度 **0–5** 评分细则（照抄 spec 5.4，含 OpenAlex 上限 3、同形异义噪音 0–1）；名额（深读 4–6、专题简述 6–12、附录 ≥3）；空白判定：如 arXiv/OpenAlex 同文，以 arXiv 版为准；`0.92` 为标题近似重复阈值说明。
 - **report-template.md**：完整照抄 spec 5.6 的骨架（标题行、核心结论、一至九章与附录 A/B），并在每章下方用引用块加「写作要求」（如：第二章每篇必须有「问题与动机 / 方法与架构 / 实验与结果 / 局限与开放问题 / 对我方团队的含义」五个固定字段、300–600 字、实验数字必须来自抓取原文，抓不到全文时在来源行标注「基于摘要，未见全文」；第三章必须写成连贯段落而非列表；第四章只 2–3 句；第六章每条三要素 技术要点/与我们关系/链接；附录 B 必须列出失败源与补采情况、台账计数与 watch 项；篇幅 6000–12000 字、技术分析篇幅明显大于清单）。
-- **troubleshooting.md**：逐条降级策略——某源 `error` 非空 → 报告附录 B 如实记录并继续；arXiv 限流/超时 → 查询间隔加到 5s、`max_results` 降到 30 重跑一次；WebFetch 403（Palantir blog 等）→ 改用 WebSearch 摘要并在来源中注明；WebFetch arXiv HTML 失败 → 重试一次 → 仅用摘要并标注；Semantic Scholar / Crossref / Google News 不在采集范围内（分别 429/超时/不可达），不要尝试直连；`tracker.config.json` 损坏会被忽略并回到默认值；`state/seen.jsonl` 损坏（某行非 JSON）→ 跳过该行并警告；GitHub 未认证触发 rate limit（403 + `X-RateLimit-Remaining: 0`）→ 等待下一分钟或设置 `GITHUB_TOKEN` 后重跑该源；cwd 不对导致找不到 `state/` → 确认在 `研究跟踪智能体/` 目录运行。
+- **troubleshooting.md**：逐条降级策略——某源 `error` 非空 → 报告附录 B 如实记录并继续；arXiv 限流/超时 → 查询间隔加到 5s、`max_results` 降到 30 重跑一次；WebFetch 403（Palantir blog 等）→ 改用 WebSearch 摘要并在来源中注明；WebFetch arXiv HTML 失败 → 重试一次 → 仅用摘要并标注；Semantic Scholar / Crossref / Google News 不在采集范围内（分别 429/超时/不可达），不要尝试直连；`tracker.config.json` 损坏会被忽略并回到默认值；`state/seen.jsonl` 损坏（某行非 JSON）→ 跳过该行并警告；GitHub 未认证触发 rate limit（403 + `X-RateLimit-Remaining: 0`）→ 等待下一分钟或设置 `GITHUB_TOKEN` 后重跑该源；cwd 不对导致找不到 `state/` → 确认在 `research-tracker/` 目录运行。
 
 - [ ] **Step 4: 测试通过**
 
@@ -701,7 +701,7 @@ Expected: 全部 OK
 - [ ] **Step 5: Commit**
 
 ```bash
-cd "/Users/liyan/liyan-workspace/研究跟踪智能体"
+cd "/Users/liyan/liyan-workspace/research-tracker"
 git add ontology-research-tracker
 git commit -m "docs: add skill references (sources, taxonomy, report template, troubleshooting)"
 ```
@@ -795,7 +795,7 @@ Expected: 全部 OK
 - [ ] **Step 5: Commit**
 
 ```bash
-cd "/Users/liyan/liyan-workspace/研究跟踪智能体"
+cd "/Users/liyan/liyan-workspace/research-tracker"
 git add ontology-research-tracker
 git commit -m "feat: SKILL.md workflow for technical research tracking report"
 ```
@@ -814,7 +814,7 @@ git commit -m "feat: SKILL.md workflow for technical research tracking report"
 - [ ] **Step 1: 冒烟测试采集（真实网络）**
 
 ```bash
-cd "/Users/liyan/liyan-workspace/研究跟踪智能体"
+cd "/Users/liyan/liyan-workspace/research-tracker"
 python3 ~/.claude/skills/ontology-research-tracker/scripts/collect.py --days 30 --out data/raw/2026-W53.json; echo "exit=$?"
 ```
 Expected: `exit=0`；输出的 `stats.per_source` 中至少 4 个源 `error` 为 null（`openai_rss`/`hackernews` 可能为 0 条但无 error）；`items` 数量 > 50；`arxiv` 条目 `published` 全部落在 2026-11-28 ~ 2026-12-28。
@@ -826,7 +826,7 @@ Expected: `exit=0`；输出的 `stats.per_source` 中至少 4 个源 `error` 为
 - [ ] **Step 3: 验收报告质量**
 
 ```bash
-cd "/Users/liyan/liyan-workspace/研究跟踪智能体"
+cd "/Users/liyan/liyan-workspace/research-tracker"
 grep -c '^## ' reports/2026-W53.md            # 期望 >= 9（一~九 + 附录）
 grep -c '](http' reports/2026-W53.md          # 期望 >= 30
 wc -m reports/2026-W53.md                     # 期望 >= 6000 字符
@@ -855,7 +855,7 @@ Expected: `new == 0`，`same_week` ≥ 台账中 `first_seen_week == 2026-W53` �
 - [ ] **Step 5: Commit**
 
 ```bash
-cd "/Users/liyan/liyan-workspace/研究跟踪智能体"
+cd "/Users/liyan/liyan-workspace/research-tracker"
 git add reports/2026-W53.md
 git commit -m "docs: first ontology & KM research tracking report (2026-W53)"
 ```
